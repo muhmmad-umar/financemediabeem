@@ -1102,6 +1102,66 @@ async function onbApprove(env, id) {
 }
 
 /* ------------------------------------------------------------------ router */
+/* ------------------------------------------------------------ client onboarding (public form) */
+// The form at /onboarding needs no login. Submissions land in client_onboarding; only admins can read them.
+const CONB_STATUS = ['new', 'reviewed', 'onboarded'];
+const CONB_FIELDS = {   // column → [max length, required]
+  brand_name: [120, true], contact_name: [120, true], contact_phone: [40, true],
+  instagram: [200, false], website: [300, false],
+  offering: [4000, false], best_sellers: [4000, false], ideal_customer: [4000, false],
+  revenue_orders: [500, true], ads_experience: [4000, false], sales_goal: [1000, true],
+  competitors: [1000, false], upcoming_events: [4000, false], drive_link: [1000, false], founder_on_camera: [10, true],
+};
+const CONB_LABELS = { brand_name: 'Brand name', contact_name: 'Your name', contact_phone: 'Contact number', revenue_orders: 'Monthly revenue and orders', sales_goal: 'Sales goal', founder_on_camera: 'Founder on camera' };
+const CONB_LIMIT = 5;            // submissions per IP per hour
+const CONB_DAILY_LIMIT = 200;    // across everyone, per day — a ceiling against floods from many addresses
+async function conbSubmit(req, env) {
+  const b = await readBody(req);
+  // Honeypot: a hidden field people never see. Bots that fill it get a normal-looking success and nothing is saved.
+  if (String(b.company_url || b.website_url || '').trim()) return { ok: true };
+  const key = 'conb:' + (req.headers.get('CF-Connecting-IP') || 'local');
+  const hourAgo = Date.now() - 3600 * 1000, dayAgo = Date.now() - 24 * 3600 * 1000;
+  const [mine, all] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM login_attempts WHERE email=? AND ts>?').bind(key, hourAgo).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM client_onboarding WHERE submitted_at>?").bind(new Date(dayAgo).toISOString()).first(),
+  ]);
+  if ((mine && mine.n >= CONB_LIMIT) || (all && all.n >= CONB_DAILY_LIMIT)) throw new HttpError(429, 'Too many submissions — please try again in an hour, or message us directly.');
+  const v = {};
+  for (const [k, [max, need]] of Object.entries(CONB_FIELDS)) {
+    const s = String(b[k] ?? '').replace(/\r\n?/g, '\n').trim();
+    if (s.length > max) throw bad(`${CONB_LABELS[k] || k.replace(/_/g, ' ')} is too long`);
+    if (need && !s) throw bad(`${CONB_LABELS[k] || k} is required`);
+    v[k] = s || null;
+  }
+  if (!v.instagram && !v.website) throw bad('Add your Instagram handle or website');
+  if ((v.contact_phone.match(/\d/g) || []).length < 7) throw bad('Enter a valid contact number');
+  if (!['Yes', 'No', 'Maybe'].includes(v.founder_on_camera)) throw bad('Choose Yes, No or Maybe for the founder question');
+  if (v.drive_link && !/^https?:\/\/\S+$/i.test(v.drive_link)) throw bad('The Google Drive link should start with https://');
+  const id = uid(), at = nowIso(), cols = Object.keys(CONB_FIELDS);
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO client_onboarding (id,${cols.join(',')},submitted_at,status) VALUES (?,${cols.map(() => '?').join(',')},?,'new')`).bind(id, ...cols.map(c => v[c]), at),
+    env.DB.prepare('INSERT INTO login_attempts (email, ts) VALUES (?,?)').bind(key, Date.now()),
+  ]);
+  return { ok: true };
+}
+async function conbList(env) {
+  return { submissions: (await env.DB.prepare('SELECT id,brand_name,contact_name,submitted_at,status,client_id FROM client_onboarding ORDER BY submitted_at DESC, rowid DESC').all()).results };
+}
+async function conbGet(env, id) {
+  const s = await env.DB.prepare('SELECT * FROM client_onboarding WHERE id=?').bind(id).first();
+  if (!s) throw notFound('Submission not found');
+  return { submission: s };
+}
+async function conbPatch(req, env, id) {
+  const b = await readBody(req), s = await env.DB.prepare('SELECT id FROM client_onboarding WHERE id=?').bind(id).first();
+  if (!s) throw notFound('Submission not found');
+  const sets = [], vals = [];
+  if (b.status !== undefined) { if (!CONB_STATUS.includes(b.status)) throw bad('Status must be new, reviewed or onboarded'); sets.push('status=?'); vals.push(b.status); }
+  if (b.client_id !== undefined) { sets.push('client_id=?'); vals.push(b.client_id ? String(b.client_id).slice(0, 64) : null); }
+  if (!sets.length) throw bad('Nothing to update');
+  await env.DB.prepare(`UPDATE client_onboarding SET ${sets.join(',')}, updated_at=? WHERE id=?`).bind(...vals, nowIso(), id).run();
+  return conbGet(env, id);
+}
 async function route(req, env, url) {
   const path = url.pathname.replace(/\/+$/, '') || '/', method = req.method, seg = path.split('/').filter(Boolean);
   if (path === '/api/health') return { ok: true, time: nowIso() };
@@ -1119,6 +1179,8 @@ async function route(req, env, url) {
 
   if (seg[0] === 'api' && seg[1] === 'onboarding' && seg[2] && method === 'GET' && seg.length === 3) return onbPublicInfo(req, env, seg[2]);
   if (seg[0] === 'api' && seg[1] === 'onboarding' && seg[2] && seg[3] === 'submit' && method === 'POST') return onbSubmit(req, env, seg[2]);
+
+  if (path === '/api/client-onboarding' && method === 'POST') return conbSubmit(req, env);   // public, no login
 
   if (seg[0] === 'api' && seg[1] === 'ws' && seg.length === 4 && method === 'GET') return wsUpgrade(req, env, seg);
   if (seg[0] === 'api' && seg[1] === 'chat') {
@@ -1181,6 +1243,9 @@ async function route(req, env, url) {
       if (seg[5] === 'approve' && method === 'POST') return onbApprove(env, seg[4]);
       if (seg[5] === 'reject' && method === 'POST') return onbReject(req, env, seg[4]);
     }
+    if (r === 'client-onboarding' && method === 'GET') return conbList(env);
+    if (seg[2] === 'client-onboarding' && seg[3] && seg.length === 4 && method === 'GET') return conbGet(env, seg[3]);
+    if (seg[2] === 'client-onboarding' && seg[3] && seg.length === 4 && method === 'PATCH') return conbPatch(req, env, seg[3]);
     if (r === 'work-settings' && method === 'GET') return { settings: await getWorkSettings(env) };
     if (r === 'work-settings' && method === 'PUT') return putWorkSettings(req, env);
     throw notFound();

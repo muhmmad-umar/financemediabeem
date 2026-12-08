@@ -103,7 +103,7 @@ A new hire fills in their own details, bank information and signs the employment
 
 **Flow**
 
-1. **Admin → Employees → profile → "Generate Onboarding Link".** Designation, Salary and Start Date must be filled in first. The link is `employee.mediabeem.com/onboarding?token=…`, valid for **7 days**. The profile shows its status (Pending / Completed / Expired), a *Copy link* button and *Regenerate* (the old link stops working immediately).
+1. **Admin → Employees → profile → "Generate Onboarding Link".** Designation, Salary and Start Date must be filled in first. The link is `employee.mediabeem.com/employee-onboarding?token=…` (older `/onboarding?token=…` links redirect there), valid for **7 days**. The profile shows its status (Pending / Completed / Expired), a *Copy link* button and *Regenerate* (the old link stops working immediately).
 2. **Employee** opens the link: 5 steps (Personal → Emergency → Bank → Agreement → Review). Each step validates before continuing (CNIC `12345-1234567-1`, required fields, etc.). The agreement must be scrolled to the end before the signature pad unlocks; the signature (mouse or touch) and the "I agree" tick are required to submit. A link can be submitted only once.
 3. **Admin → Team → Onboarding Requests** lists submissions (Pending / Approved / Rejected). *Review* shows every field (editable), the photo, the signature and the agreement exactly as signed.
    - **Approve** updates the employee profile with the submitted details (it appears in Employees immediately), creates the employee-portal login with the submitted email and shows a **temporary password once**, and the joining-month pro-rata is calculated from the start date (same helper as the Salary tab).
@@ -112,7 +112,16 @@ A new hire fills in their own details, bank information and signs the employment
 
 **Data** (`worker/migrations/0007_onboarding.sql`): `onboarding_tokens`, `onboarding_submissions`, `agreement_template`. Apply with `npm run db:migrate`, then redeploy the Worker (`npm run deploy:api`) and the Pages site.
 
-**Security notes**: tokens are 256-bit random values; the two public endpoints (`GET /api/onboarding/:token`, `POST /api/onboarding/:token/submit`) are the only unauthenticated routes, are origin-restricted by `ALLOWED_ORIGINS` and rate-limited per IP on bad tokens; all input is re-validated server-side, the agreement HTML is sanitised on save and placeholder values are escaped. The page sends no referrer and is `noindex`.
+**Security notes**: tokens are 256-bit random values; the two public endpoints (`GET /api/onboarding/:token`, `POST /api/onboarding/:token/submit`) are unauthenticated (alongside the client onboarding form below), are origin-restricted by `ALLOWED_ORIGINS` and rate-limited per IP on bad tokens; all input is re-validated server-side, the agreement HTML is sanitised on save and placeholder values are escaped. The page sends no referrer and is `noindex`.
+
+## Client onboarding form
+
+A public, Typeform-style form new clients fill in before kickoff: **`https://client.mediabeem.com/onboarding`** (no login, `noindex`).
+
+* **Page:** `public/onboarding.html`. Welcome screen, 12 questions (one per screen, progress `3 / 12`, OK / Back, Enter for next, Shift+Enter for a new line in long answers), then a thank-you screen. Answers are kept in the browser as a draft until submitted.
+* **API:** `POST /api/client-onboarding` (public). Re-validates required fields server-side (brand, name, phone; Instagram or website; revenue; 3-month goal; founder on camera Yes/No/Maybe), drops submissions that fill the hidden honeypot field, and rate-limits to 5 per IP per hour and 200 per day overall.
+* **Admin:** *Work → 🚀 Client Onboarding* lists submissions newest first, with a red badge for **New** ones. Opening one shows all 12 answers and marks it **Reviewed**; status can be set to New / Reviewed / Onboarded. **Convert to client** creates a client (status *Onboarding*) with the brand, contact, phone and Instagram/website, saves the answers as a client note and marks the submission **Onboarded**. *Copy form link* is in the top bar.
+* **Data** (`worker/migrations/0016_client_onboarding.sql`): table `client_onboarding`, one column per answer plus `submitted_at`, `status` (default `new`) and `client_id`. Admin routes: `GET /api/admin/client-onboarding`, `GET|PATCH /api/admin/client-onboarding/:id`.
 
 ## Mobile
 

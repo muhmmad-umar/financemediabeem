@@ -3,3 +3,10 @@
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Cache-Control: no-cache
+
+/onboarding
+  X-Robots-Tag: noindex, nofollow
+/onboarding.html
+  X-Robots-Tag: noindex, nofollow
+/employee-onboarding
+  X-Robots-Tag: noindex, nofollow
