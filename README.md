@@ -123,6 +123,10 @@ A public, Typeform-style form new clients fill in before kickoff: **`https://cli
 * **Admin:** *Work → 🚀 Client Onboarding* lists submissions newest first, with a red badge for **New** ones. Opening one shows all 12 answers and marks it **Reviewed**; status can be set to New / Reviewed / Onboarded. **Convert to client** creates a client (status *Onboarding*) with the brand, contact, phone and Instagram/website, saves the answers as a client note and marks the submission **Onboarded**. *Copy form link* is in the top bar.
 * **Data** (`worker/migrations/0016_client_onboarding.sql`): table `client_onboarding`, one column per answer plus `submitted_at`, `status` (default `new`) and `client_id`. Admin routes: `GET /api/admin/client-onboarding`, `GET|PATCH /api/admin/client-onboarding/:id`.
 
+## Backup hosting on the Worker
+
+The Worker also serves everything in `public/` (`[assets]` in `worker/wrangler.toml`), so the whole app works at **https://mediabeem-api.muhammadumarr4.workers.dev** even when the Pages site is down: `/onboarding` (client form), `/login`, `/admin`, `/employee`, `/client`. On a `*.workers.dev` host `config.js` points the API and all portals at that same address. `npm run deploy:api` deploys both the API and these files.
+
 ## Mobile
 
 All three portals (admin, employee, client), the login page and the onboarding form are phone-ready. Breakpoints: mobile < 768px, tablet 768–1024px, desktop > 1024px (below ~900px the sidebar becomes a slide-over drawer).

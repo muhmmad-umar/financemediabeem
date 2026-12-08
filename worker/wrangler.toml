@@ -7,13 +7,18 @@ compatibility_date = "2024-09-23"
 
 [vars]
 # Comma-separated list of frontend origins allowed to call the API (CORS).
-ALLOWED_ORIGINS = "https://admin.mediabeem.com,https://employee.mediabeem.com,https://client.mediabeem.com"
+ALLOWED_ORIGINS = "https://admin.mediabeem.com,https://employee.mediabeem.com,https://client.mediabeem.com,https://mediabeem-api.muhammadumarr4.workers.dev"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "mediabeem-db"
 database_id = "b1f11e8f-e83b-4020-a1a3-1f925c1bcdf9"
 migrations_dir = "migrations"
+
+# Backup hosting: the Worker also serves the site in public/ (form, login, all portals) at its workers.dev address.
+# Requests that match a file get the file; everything else (/api/*) runs the Worker.
+[assets]
+directory = "../public"
 
 # JWT_SECRET is a secret, not a var:  npx wrangler secret put JWT_SECRET
 # (for local dev put JWT_SECRET=... in .dev.vars)
